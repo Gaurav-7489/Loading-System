@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import { abs } from "@/lib/site";
 import { LegalPage } from "@/components/sections/LegalPage";
 import { CookieSettingsButton } from "@/components/sections/CookieSettingsButton";
 
-export const metadata: Metadata = { title: "Cookie policy", alternates: { canonical: "/cookies/" } };
+export const metadata: Metadata = { title: "Cookie policy", alternates: { canonical: abs("/cookies/") } };
 
 export default function Cookies() {
   return (

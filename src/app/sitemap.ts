@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
-import { SITE } from "@/lib/site";
+import { abs } from "@/lib/site";
 import { PRODUCTS } from "@/lib/products";
-import { MARKETS, PROJECTS } from "@/lib/content";
+import { INDUSTRIES, STORIES } from "@/lib/content";
 
 export const dynamic = "force-static";
 
@@ -10,17 +10,17 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/",
     "/products/",
     ...PRODUCTS.map((p) => `/products/${p.slug}/`),
-    "/markets/",
-    ...MARKETS.map((m) => `/markets/${m.slug}/`),
-    "/projects/",
-    ...PROJECTS.map((p) => `/projects/${p.slug}/`),
-    "/service/",
+    "/markets-solutions/",
+    ...INDUSTRIES.map((m) => `/markets-solutions/${m.slug}/`),
+    ...STORIES.map((s) => `/markets-solutions/${s.industry}/${s.slug}/`),
+    "/services-systems/",
+    "/bim/",
     "/resources/",
     "/about/",
-    "/contact/",
+    "/contact-us/",
     "/privacy/",
     "/terms/",
     "/cookies/",
   ];
-  return paths.map((p) => ({ url: `${SITE.url}${p}`, changeFrequency: "monthly", priority: p === "/" ? 1 : p.split("/").length > 3 ? 0.7 : 0.8 }));
+  return paths.map((p) => ({ url: abs(p), changeFrequency: "monthly", priority: p === "/" ? 1 : p.split("/").length > 3 ? 0.7 : 0.8 }));
 }

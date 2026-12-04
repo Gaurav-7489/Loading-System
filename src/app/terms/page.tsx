@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/sections/LegalPage";
-import { SITE } from "@/lib/site";
+import { SITE, abs } from "@/lib/site";
 
-export const metadata: Metadata = { title: "Terms of use", alternates: { canonical: "/terms/" } };
+export const metadata: Metadata = { title: "Terms of use", alternates: { canonical: abs("/terms/") } };
 
 export default function Terms() {
   return (

@@ -1,0 +1,40 @@
+# Redirect map: Netlify / Cloudflare Pages format. Paths are relative to the
+# site root. When the site is mounted under /en-ae (NEXT_PUBLIC_BASE_PATH),
+# prefix every path on both sides with /en-ae. See docs/HANDOVER.md §Redirects.
+
+# Live Drupal URLs on www.loading-systems.com/en-ae whose slugs changed
+/node/1                                   /markets-solutions/                      301
+/node/2                                   /products/                               301
+/node/3                                   /services-systems/                       301
+/node/212                                 /bim/                                    301
+/node/48                                  /contact-us/?enquiry=quote#enquiry       301
+/node/334                                 /contact-us/                             301
+/systems-services/maintenance-repairs     /services-systems/#maintenance           301
+/services-systems/maintenance-repairs     /services-systems/#maintenance           301
+/services-systems/modernisation-upgrades  /services-systems/#upgrades              301
+/services-systems/loading-systems-app     /services-systems/#app                   301
+/products/loading-systems-we-take-care    /services-systems/                       301
+/markets-solutions/safety                 /products/protection-systems/            301
+/markets-solutions/sustainability         /markets-solutions/                      301
+/news                                     /resources/#insights                     301
+/news/*                                   /resources/#insights                     301
+/blog                                     /resources/#insights                     301
+/blog/*                                   /resources/#insights                     301
+/media/video                              /resources/                              301
+/privacy-policy                           /privacy/                                301
+/terms-conditions                         /terms/                                  301
+/cookie-declaration                       /cookies/                                301
+
+# Earlier paths of this repository's preview build
+/contact                                  /contact-us/                             301
+/contact/                                 /contact-us/                             301
+/service                                  /services-systems/                       301
+/service/                                 /services-systems/                       301
+/markets                                  /markets-solutions/                      301
+/markets/                                 /markets-solutions/                      301
+/markets/food/                            /markets-solutions/food-industry/        301
+/markets/:slug/                           /markets-solutions/:slug/                301
+/products/protection/                     /products/protection-systems/            301
+/projects                                 /markets-solutions/#stories              301
+/projects/                                /markets-solutions/#stories              301
+/projects/*                               /markets-solutions/#stories              301

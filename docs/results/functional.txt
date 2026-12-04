@@ -1,0 +1,77 @@
+PASS | Header: mega menu by keyboard | Enter opens (aria-expanded=true)
+PASS | Header: mega menu by keyboard | panel visible
+PASS | Header: mega menu by keyboard | contains category links
+PASS | Header: mega menu by keyboard | Escape closes
+PASS | Header: mega menu by keyboard | focus returns to toggle
+PASS | Header: mega menu by keyboard | click opens
+PASS | Header: mega menu by keyboard | outside click closes
+PASS | Header: mega menu by keyboard | six nav items in brief order: Products / Industries & Solutions / Service & Maintenance / Architects & BIM / Resources / Contact
+PASS | Header: mobile menu by touch (no hover) | tap opens menu
+PASS | Header: mobile menu by touch (no hover) | menu visible
+PASS | Header: mobile menu by touch (no hover) | product categories reachable without hover
+PASS | Header: mobile menu by touch (no hover) | phone in mobile menu
+PASS | Header: mobile menu by touch (no hover) | navigates from menu
+PASS | Header: mobile menu by touch (no hover) | menu closes after navigation
+PASS | Header: mobile menu by touch (no hover) | mobile action bar present
+PASS | Region selector | 34 regions, all point to live regional sites
+PASS | Region selector | Escape closes
+PASS | Catalogue: grid, filter, count, Back | eight range cards: 8
+PASS | Catalogue: grid, filter, count, Back | industry filter narrows to 3
+PASS | Catalogue: grid, filter, count, Back | URL reflects filter
+PASS | Catalogue: grid, filter, count, Back | live count shown
+PASS | Catalogue: grid, filter, count, Back | empty state with reset
+PASS | Catalogue: grid, filter, count, Back | reset restores all
+PASS | Catalogue: grid, filter, count, Back | Back steps the filter back (now "")
+PASS | Stories filter: labelled, count, empty, reset, Back | "Industry" label
+PASS | Stories filter: labelled, count, empty, reset, Back | "Customer" label
+PASS | Stories filter: labelled, count, empty, reset, Back | "Product" label
+PASS | Stories filter: labelled, count, empty, reset, Back | count with total: 2 customer stories of 6
+PASS | Stories filter: labelled, count, empty, reset, Back | URL updated
+PASS | Stories filter: labelled, count, empty, reset, Back | empty state for impossible combination
+PASS | Stories filter: labelled, count, empty, reset, Back | Back removes last filter
+PASS | Stories filter: labelled, count, empty, reset, Back | Reset clears
+PASS | Quote form: validation and accessible errors | UAE preselected
+PASS | Quote form: validation and accessible errors | emirate select shown for UAE
+PASS | Quote form: validation and accessible errors | marketing opt-in optional and unticked
+PASS | Quote form: validation and accessible errors | no ZIP field
+PASS | Quote form: validation and accessible errors | error summary shown
+PASS | Quote form: validation and accessible errors | focus moved to summary
+PASS | Quote form: validation and accessible errors | summary links to fields
+PASS | Quote form: validation and accessible errors | fields marked aria-invalid
+PASS | Quote form: validation and accessible errors | error linked via aria-describedby
+PASS | Quote form: validation and accessible errors | non-UAE country switches to city/region text field
+PASS | Quote form: product context, failure, retry, success, no duplicates | product preselected from ?product: Dock levellers
+PASS | Quote form: product context, failure, retry, success, no duplicates | server failure shows error
+PASS | Quote form: product context, failure, retry, success, no duplicates | values kept after failure
+PASS | Quote form: product context, failure, retry, success, no duplicates | pending state during submission
+PASS | Quote form: product context, failure, retry, success, no duplicates | success state with reference
+PASS | Quote form: product context, failure, retry, success, no duplicates | exactly 2 requests (1 failed + 1 retry), got 2
+PASS | Quote form: product context, failure, retry, success, no duplicates | Pardot country field = UAE (2039497)
+PASS | Quote form: product context, failure, retry, success, no duplicates | Pardot email field mapped
+PASS | Quote form: product context, failure, retry, success, no duplicates | opt-in not sent when unticked
+PASS | Quote form: product context, failure, retry, success, no duplicates | product carried in payload
+PASS | Quote form: product context, failure, retry, success, no duplicates | attribution included
+PASS | Service and advice journeys | service form switches
+PASS | Service and advice journeys | choice kept in URL
+PASS | Service and advice journeys | advice form switches
+PASS | No endpoint configured: honest mailto fallback (production build) | success screen says the email still has to be sent
+PASS | Links: tel, mailto, external | /: 8 tel links, all +97148879766, none empty
+PASS | Links: tel, mailto, external | /: 2 mailto links valid
+PASS | Links: tel, mailto, external | /: all new-tab links have rel=noopener
+PASS | Links: tel, mailto, external | /contact-us/: 8 tel links, all +97148879766, none empty
+PASS | Links: tel, mailto, external | /contact-us/: 3 mailto links valid
+PASS | Links: tel, mailto, external | /contact-us/: all new-tab links have rel=noopener
+PASS | Links: tel, mailto, external | /products/dock-levellers/: 7 tel links, all +97148879766, none empty
+PASS | Links: tel, mailto, external | /products/dock-levellers/: 1 mailto links valid
+PASS | Links: tel, mailto, external | /products/dock-levellers/: all new-tab links have rel=noopener
+PASS | Internal links resolve (crawl) | 34 internal pages crawled, broken: none
+PASS | Without JavaScript: content visible, no preloader | /: no text hidden at opacity 0 (0)
+PASS | Without JavaScript: content visible, no preloader | /: no preloader
+PASS | Without JavaScript: content visible, no preloader | /products/: no text hidden at opacity 0 (0)
+PASS | Without JavaScript: content visible, no preloader | /products/: no preloader
+PASS | Without JavaScript: content visible, no preloader | /contact-us/: no text hidden at opacity 0 (0)
+PASS | Without JavaScript: content visible, no preloader | /contact-us/: no preloader
+PASS | Without JavaScript: content visible, no preloader | catalogue grid present without JS
+PASS | Without JavaScript: content visible, no preloader | contact noscript fallback present
+
+75/75 passed

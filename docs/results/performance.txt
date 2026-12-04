@@ -1,0 +1,19 @@
+Lighthouse 12, mobile preset (simulated slow 4G + 4x CPU), same machine and same local static server for both builds; median of 3 runs. Times in ms, weight in KiB.
+page      build       score      FCP      LCP      TBT      CLS       SI    bytes    JS kB
+home      before         70     1657     7412      134    0.002     5242     1042      872
+home      after          76      903     6756       53    0.000     2745     1199      744
+products  before         72     1654     7462       83    0.002     4507     1050      852
+products  after          79      903     5855       48    0.000     1447     1165      744
+leveller  before         72     1655     7472      142    0.001     3725     1085      892
+leveller  after          77      903     6109      110    0.000     3127     1149      745
+contact   before         60     1506     6702      148    0.240     4674      987      845
+contact   after          79      903     5921       55    0.000     1525     1052      736
+
+Cross-check: applied DevTools throttling (real measurement, not simulated), median of 3.
+page      build       score      FCP      LCP      TBT      CLS       SI  LCP element
+home      before         47     1496     9897      763    0.002     9143  Dock levellers, shelters, industrial doo
+home      after          85     1616     1708      466    0.026     3913  Dock levellers, dock shelters, dock hous
+products  before         57     1461     8822      418    0.002     8395  Every part of the loading bay from one g
+products  after          90     1581     1700      304    0.000     4124  A complete programme of products, option
+contact   before         46     1484     8765      369    0.238     8272  Your message goes to the team in Dubai S
+contact   after          90     1630     1669      311    0.000     4100  Call us, email us or choose the right fo

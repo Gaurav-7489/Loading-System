@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/sections/LegalPage";
-import { SITE } from "@/lib/site";
+import { SITE, abs } from "@/lib/site";
 
-export const metadata: Metadata = { title: "Privacy notice", alternates: { canonical: "/privacy/" } };
+export const metadata: Metadata = { title: "Privacy notice", alternates: { canonical: abs("/privacy/") } };
 
 export default function Privacy() {
   return (

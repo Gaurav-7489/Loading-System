@@ -1,28 +1,33 @@
-"use client";
-
 import Link from "next/link";
-import { motion, useMotionValue, useSpring } from "motion/react";
-import { ArrowRight } from "lucide-react";
-import { useRef, type ComponentProps, type ReactNode } from "react";
+import { ArrowRight, Loader2 } from "lucide-react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-type Variant = "signal" | "ink" | "outline" | "light" | "ghost";
+/**
+ * One button system (brief §3):
+ * - signal  — primary action (red). One per view where possible.
+ * - outline — secondary action on light surfaces.
+ * - ghost   — secondary action on dark surfaces.
+ * - light   — primary-weight action on red/dark surfaces.
+ * - ink     — neutral strong action (e.g. service submit), never competing with red.
+ */
+export type Variant = "signal" | "outline" | "ghost" | "light" | "ink";
 
 const base =
-  "group/btn relative inline-flex select-none items-center justify-center gap-3 overflow-hidden whitespace-nowrap font-semibold tracking-[-0.01em] transition-colors duration-300 disabled:pointer-events-none disabled:opacity-60";
+  "group/btn inline-flex select-none items-center justify-center gap-2.5 whitespace-nowrap rounded-[3px] font-semibold tracking-[-0.005em] transition-[background-color,border-color,color,box-shadow] duration-200 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-offset-2";
 
 const sizes = {
-  sm: "h-10 px-4 text-[13px]",
-  md: "h-12 px-6 text-[14px]",
-  lg: "h-14 px-7 text-[15px]",
+  sm: "min-h-10 px-4 text-[14px]",
+  md: "min-h-12 px-5 text-[15px]",
+  lg: "min-h-[52px] px-6 text-[15.5px]",
 };
 
-const variants: Record<Variant, { root: string; fill: string; hoverText: string }> = {
-  signal: { root: "bg-signal text-white", fill: "bg-ink", hoverText: "group-hover/btn:text-white" },
-  ink: { root: "bg-ink text-white", fill: "bg-signal", hoverText: "group-hover/btn:text-white" },
-  outline: { root: "border border-ink/80 text-ink", fill: "bg-ink", hoverText: "group-hover/btn:text-white" },
-  light: { root: "bg-white text-ink", fill: "bg-signal", hoverText: "group-hover/btn:text-white" },
-  ghost: { root: "border border-white/30 text-white", fill: "bg-white", hoverText: "group-hover/btn:text-ink" },
+const variants: Record<Variant, string> = {
+  signal: "bg-signal text-white hover:bg-signal-ink active:bg-signal-ink",
+  outline: "border border-ink/70 bg-transparent text-ink hover:border-ink hover:bg-ink hover:text-white",
+  ghost: "border border-white/50 bg-transparent text-white hover:border-white hover:bg-white hover:text-ink",
+  light: "bg-white text-ink hover:bg-paper-3",
+  ink: "bg-ink text-white hover:bg-ink-2",
 };
 
 type CommonProps = {
@@ -31,50 +36,23 @@ type CommonProps = {
   size?: keyof typeof sizes;
   arrow?: boolean;
   icon?: ReactNode;
-  magnetic?: boolean;
   className?: string;
+  /** @deprecated no-op, kept for call-site compatibility */
+  magnetic?: boolean;
 };
 
-/** Inner content: sweeping fill + label + arrow that slides through. */
-function Inner({ children, variant = "signal", arrow, icon }: CommonProps) {
-  const v = variants[variant];
+function Inner({ children, arrow, icon }: Pick<CommonProps, "children" | "arrow" | "icon">) {
   return (
     <>
-      <span
-        aria-hidden
-        className={cn(
-          "absolute inset-0 origin-bottom scale-y-0 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/btn:scale-y-100",
-          v.fill,
-        )}
-      />
-      {icon && <span className={cn("relative z-10 transition-colors duration-300", v.hoverText)}>{icon}</span>}
-      <span className={cn("relative z-10 transition-colors duration-300", v.hoverText)}>{children}</span>
-      {arrow && (
-        <span className={cn("relative z-10 -mr-1 flex size-4 overflow-hidden transition-colors duration-300", v.hoverText)} aria-hidden>
-          <ArrowRight className="size-4 shrink-0 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/btn:translate-x-full" />
-          <ArrowRight className="absolute size-4 -translate-x-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/btn:translate-x-0" />
-        </span>
-      )}
+      {icon && <span className="shrink-0" aria-hidden>{icon}</span>}
+      <span>{children}</span>
+      {arrow && <ArrowRight className="size-4 shrink-0 transition-transform duration-200 group-hover/btn:translate-x-0.5" aria-hidden />}
     </>
   );
 }
 
-function useMagnet(strength = 0.25) {
-  const ref = useRef<HTMLDivElement>(null);
-  const x = useSpring(useMotionValue(0), { stiffness: 220, damping: 18, mass: 0.4 });
-  const y = useSpring(useMotionValue(0), { stiffness: 220, damping: 18, mass: 0.4 });
-  const onMove = (e: React.PointerEvent) => {
-    if (e.pointerType !== "mouse" || !ref.current) return;
-    const r = ref.current.getBoundingClientRect();
-    x.set((e.clientX - r.left - r.width / 2) * strength);
-    y.set((e.clientY - r.top - r.height / 2) * strength);
-  };
-  const reset = () => {
-    x.set(0);
-    y.set(0);
-  };
-  return { ref, x, y, onMove, reset };
-}
+export const buttonClass = (variant: Variant = "signal", size: keyof typeof sizes = "md", className?: string) =>
+  cn(base, sizes[size], variants[variant], className);
 
 export function Button({
   href,
@@ -82,38 +60,30 @@ export function Button({
   size = "md",
   arrow,
   icon,
-  magnetic = true,
   className,
   children,
+  magnetic: _magnetic,
   ...rest
 }: CommonProps & { href: string } & Omit<ComponentProps<typeof Link>, "href" | "children" | "className">) {
-  const m = useMagnet();
+  const cls = buttonClass(variant, size, className);
   const external = /^(https?:|tel:|mailto:)/.test(href);
-  const cls = cn(base, sizes[size], variants[variant].root, className);
-  const inner = (
-    <Inner variant={variant} arrow={arrow} icon={icon}>
-      {children}
-    </Inner>
-  );
+  if (external) {
+    const newTab = href.startsWith("http");
+    return (
+      <a href={href} className={cls} {...(newTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+        <Inner arrow={arrow} icon={icon}>
+          {children}
+          {newTab && <span className="sr-only"> (opens in a new tab)</span>}
+        </Inner>
+      </a>
+    );
+  }
   return (
-    <motion.div
-      ref={m.ref}
-      style={magnetic ? { x: m.x, y: m.y } : undefined}
-      onPointerMove={magnetic ? m.onMove : undefined}
-      onPointerLeave={m.reset}
-      className={cn("inline-flex", className?.includes("w-full") && "w-full")}
-      whileTap={{ scale: 0.97 }}
-    >
-      {external ? (
-        <a href={href} className={cls} {...(href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
-          {inner}
-        </a>
-      ) : (
-        <Link href={href} className={cls} {...rest}>
-          {inner}
-        </Link>
-      )}
-    </motion.div>
+    <Link href={href} className={cls} {...rest}>
+      <Inner arrow={arrow} icon={icon}>
+        {children}
+      </Inner>
+    </Link>
   );
 }
 
@@ -124,25 +94,18 @@ export function SubmitButton({
   className,
   children,
   loading,
-}: CommonProps & { loading?: boolean }) {
+  loadingText = "Sending…",
+}: CommonProps & { loading?: boolean; loadingText?: string }) {
   return (
-    <motion.button
-      type="submit"
-      whileTap={{ scale: 0.97 }}
-      disabled={loading}
-      aria-busy={loading}
-      className={cn(base, sizes[size], variants[variant].root, className)}
-    >
-      <Inner variant={variant} arrow={!loading && arrow}>
-        {loading ? (
-          <span className="flex items-center gap-2">
-            <span className="size-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-            Sending…
-          </span>
-        ) : (
-          children
-        )}
-      </Inner>
-    </motion.button>
+    <button type="submit" disabled={loading} aria-disabled={loading} className={buttonClass(variant, size, className)}>
+      {loading ? (
+        <>
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+          <span>{loadingText}</span>
+        </>
+      ) : (
+        <Inner arrow={arrow}>{children}</Inner>
+      )}
+    </button>
   );
 }

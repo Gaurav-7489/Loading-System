@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowUpRight, Download, FileText, Box, CheckCircle2 } from "lucide-react";
+import { ArrowUpRight, Box, Check, FileDown, MessageSquare, Phone } from "lucide-react";
 import { PRODUCTS, getProduct } from "@/lib/products";
-import { MARKETS } from "@/lib/content";
-import { SITE } from "@/lib/site";
-import { Breadcrumbs, ReviewedNote, SectionHead } from "@/components/sections/blocks";
+import { INDUSTRIES, STORIES } from "@/lib/content";
+import { ADVICE_HREF, PARDOT, SITE, abs, quoteFor } from "@/lib/site";
+import { Breadcrumbs, ProductCard, ReviewedNote, StoryCard } from "@/components/sections/blocks";
+import { Gallery } from "@/components/sections/Gallery";
 import { Button } from "@/components/ui/Button";
-import { Reveal, SplitText, Stagger } from "@/components/ui/motion";
-import { ProductArt } from "@/components/illustrations/ProductArt";
-import { VariantTabs } from "@/components/sections/VariantTabs";
+import { Media } from "@/components/ui/Media";
+import { Reveal } from "@/components/ui/motion";
 
 export const dynamicParams = false;
 export function generateStaticParams() {
@@ -20,225 +20,253 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const p = getProduct((await params).slug);
   if (!p) return {};
   return {
-    title: `${p.name} in the UAE`,
+    title: `${p.name} — types, specifications and quotation`,
     description: p.summary,
-    alternates: { canonical: `/products/${p.slug}/` },
-    openGraph: { title: `${p.name} · Loading Systems Middle East`, description: p.short },
+    alternates: { canonical: abs(`/products/${p.slug}/`) },
+    openGraph: { title: `${p.name} · Loading Systems Middle East`, description: p.short, images: [{ url: abs(`${p.image.base}-${p.image.widths.at(-1)}.webp`) }] },
   };
 }
+
+const SECTIONS = [
+  ["overview", "Overview"],
+  ["types", "Types"],
+  ["specifications", "Specifications"],
+  ["applications", "Applications"],
+  ["downloads", "Downloads"],
+] as const;
 
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
   const p = getProduct((await params).slug);
   if (!p) notFound();
-  const idx = PRODUCTS.findIndex((x) => x.slug === p.slug);
-  const next = PRODUCTS[(idx + 1) % PRODUCTS.length];
-  const markets = MARKETS.filter((m) => m.products.includes(p.slug));
+  const industries = INDUSTRIES.filter((m) => p.applications.includes(m.slug));
+  const related = p.related.map((s) => getProduct(s)!).filter(Boolean);
+  const stories = STORIES.filter((s) => s.products.includes(p.slug)).slice(0, 2);
   const ld = {
     "@context": "https://schema.org",
-    "@type": "Product",
+    "@type": "ProductGroup",
     name: p.name,
     description: p.summary,
-    category: "Loading bay equipment",
     brand: { "@type": "Brand", name: SITE.group.name },
-    url: `${SITE.url}/products/${p.slug}/`,
+    url: abs(`/products/${p.slug}/`),
+    image: abs(`${p.image.base}-${p.image.widths.at(-1)}.webp`),
+    hasVariant: p.types.map((t) => ({ "@type": "Product", name: t.name, description: t.text })),
   };
 
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
 
-      {/* Hero */}
-      <section className="relative overflow-hidden border-b border-line pt-[132px] lg:pt-[176px]">
-        <div className="grid-lines pointer-events-none absolute inset-0 [mask-image:linear-gradient(to_bottom,black,transparent_85%)]" aria-hidden />
-        <div className="container-x relative">
+      <section className="border-b border-line bg-paper-2">
+        <div className="container-x py-8 lg:py-12">
           <Breadcrumbs items={[{ label: "Products", href: "/products/" }, { label: p.name }]} />
-          <div className="mt-8 grid gap-12 pb-16 lg:grid-cols-12 lg:items-end lg:pb-20">
-            <div className="lg:col-span-7">
-              <p className="eyebrow flex items-center gap-3">
-                <span className="h-px w-8 bg-signal" /> Product range {p.no} / 08
-              </p>
-              <SplitText
-                as="h1"
-                immediate
-                text={p.name}
-                className="mt-5 font-display text-[clamp(3rem,8vw,7rem)] font-semibold leading-[0.92] tracking-[-0.05em]"
-              />
-              <Reveal delay={0.3}>
-                <p className="mt-6 max-w-xl text-[18px] leading-relaxed text-ink-2">{p.summary}</p>
-                <div className="mt-8 flex flex-wrap gap-3">
-                  <Button href={`/contact/?product=${p.slug}#enquiry`} size="lg" arrow>
-                    Request a quote
-                  </Button>
-                  <Button href="#downloads" variant="outline" size="lg" icon={<Download className="size-4" />} magnetic={false}>
-                    Downloads
-                  </Button>
-                </div>
-              </Reveal>
-            </div>
-            <Reveal delay={0.2} className="lg:col-span-5">
-              <div className="group/card relative border border-ink bg-card p-8 sm:p-12">
-                <span className="absolute left-0 top-0 h-1 w-full bg-signal" aria-hidden />
-                <ProductArt slug={p.slug} className="text-ink" />
-                <p className="mt-6 text-center text-[12px] font-medium text-muted">Schematic illustration · hover to see it move</p>
+          <div className="mt-6 grid gap-10 lg:grid-cols-12 lg:items-start">
+            <div className="lg:col-span-6">
+              <p className="eyebrow">Product range</p>
+              <h1 className="mt-2.5 font-display text-[clamp(2rem,4.4vw,3.4rem)] font-semibold leading-[1.04]">{p.name}</h1>
+              <p className="mt-4 max-w-xl text-[17.5px] leading-relaxed text-ink-2">{p.summary}</p>
+              <ul className="mt-5 flex flex-wrap gap-2">
+                {p.benefits.map((b) => (
+                  <li key={b} className="inline-flex items-center gap-1.5 rounded-[2px] border border-line bg-white px-2.5 py-1 text-[13.5px] font-medium">
+                    <Check className="size-3.5 text-signal-ink" aria-hidden /> {b}
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-7 flex flex-wrap gap-3">
+                <Button href={quoteFor(p.slug)} size="lg" arrow>
+                  Request a quote for {p.name.toLowerCase()}
+                </Button>
+                <Button href={SITE.phone.href} variant="outline" size="lg" icon={<Phone className="size-4" />}>
+                  {SITE.phone.display}
+                </Button>
               </div>
-            </Reveal>
-          </div>
-        </div>
-      </section>
-
-      {/* Overview + specs */}
-      <section className="py-20 lg:py-28">
-        <div className="container-x grid gap-14 lg:grid-cols-12">
-          <div className="lg:col-span-7">
-            <SectionHead eyebrow="Overview" title="What it does" />
-            <Reveal delay={0.1}>
-              <p className="mt-6 text-[18px] leading-relaxed text-ink-2">{p.intro}</p>
-            </Reveal>
-            <Stagger className="mt-10 grid gap-3 sm:grid-cols-2" stagger={0.05}>
-              {p.features.map((f) => (
-                <div key={f} className="flex h-full items-start gap-3 border border-line bg-card p-4 text-[15px]">
-                  <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-signal" aria-hidden />
-                  {f}
-                </div>
-              ))}
-            </Stagger>
-            <Reveal className="mt-10 border-l-4 border-signal bg-paper-2 p-6">
-              <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-signal-ink">In the UAE</p>
-              <p className="mt-2 text-[16px] leading-relaxed">{p.uae}</p>
-            </Reveal>
-          </div>
-
-          <aside className="lg:col-span-5">
-            <div className="lg:sticky lg:top-28">
-              <Reveal>
-                <div className="border border-ink">
-                  <div className="flex items-center justify-between bg-ink px-6 py-4 text-white">
-                    <h2 className="font-display text-lg font-semibold">Key specifications</h2>
-                    <span className="text-[11px] uppercase tracking-[0.14em] text-white/60">Summary</span>
-                  </div>
-                  <dl>
-                    {p.specs.map((s) => (
-                      <div key={s.label} className="grid grid-cols-[1fr_1.3fr] gap-4 border-b border-line px-6 py-4 last:border-0">
-                        <dt className="text-[14px] text-muted">{s.label}</dt>
-                        <dd className="text-[14.5px] font-semibold">{s.value}</dd>
-                      </div>
-                    ))}
-                    <div className="grid grid-cols-[1fr_1.3fr] gap-4 px-6 py-4">
-                      <dt className="text-[14px] text-muted">Standards</dt>
-                      <dd className="text-[14.5px] font-semibold">Confirmed per product and market with your quotation</dd>
-                    </div>
-                  </dl>
-                </div>
-                <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
-                  Exact dimensions, capacities and certifications come from the current group datasheet and are confirmed in writing with every quotation.
-                </p>
-                <div className="mt-6 grid gap-3 sm:grid-cols-2">
-                  <Button href={`/contact/?product=${p.slug}#enquiry`} arrow className="w-full">
-                    Get a quote
-                  </Button>
-                  <Button href={SITE.phone.href} variant="outline" className="w-full" magnetic={false}>
-                    {SITE.phone.display}
-                  </Button>
-                </div>
-              </Reveal>
             </div>
-          </aside>
-        </div>
-      </section>
-
-      {/* Variants */}
-      <section className="border-t border-line bg-paper-2 py-20 lg:py-28">
-        <div className="container-x">
-          <SectionHead eyebrow="Options" title={`Types of ${p.name.toLowerCase()}`} />
-          <div className="mt-12">
-            <VariantTabs variants={p.variants} slug={p.slug} />
+            <div className="lg:col-span-6">
+              <Gallery images={p.gallery} name={p.name} />
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Downloads */}
-      <section id="downloads" className="scroll-mt-28 py-20 lg:py-28">
-        <div className="container-x grid gap-12 lg:grid-cols-12">
-          <div className="lg:col-span-4">
-            <SectionHead eyebrow="Downloads" title="Files for this range" />
-            <Reveal delay={0.1}>
-              <p className="mt-6 text-[15.5px] leading-relaxed text-muted">
-                Every file is dated. If you need a drawing, a datasheet or a certificate that is not listed, ask and we will send the current version.
+      {/* In-page navigation */}
+      <nav aria-label={`${p.name} sections`} className="border-b border-line bg-white">
+        <ul className="container-x flex gap-1 overflow-x-auto py-2 text-[14.5px] font-medium [scrollbar-width:thin]">
+          {SECTIONS.map(([id, label]) => (
+            <li key={id}>
+              <a href={`#${id}`} className="block whitespace-nowrap rounded-[3px] px-3 py-2 text-ink-2 hover:bg-paper-2 hover:text-ink">
+                {label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <div className="container-x grid gap-12 py-12 lg:grid-cols-12 lg:py-16">
+        <div className="min-w-0 space-y-14 lg:col-span-8">
+          <section id="overview" aria-labelledby="h-overview">
+            <h2 id="h-overview" className="font-display text-[26px] font-semibold">
+              Overview
+            </h2>
+            <div className="mt-4 space-y-4 text-[16.5px] leading-relaxed text-ink-2">
+              {p.overview.map((t) => (
+                <p key={t.slice(0, 24)}>{t}</p>
+              ))}
+            </div>
+          </section>
+
+          <section id="types" aria-labelledby="h-types">
+            <h2 id="h-types" className="font-display text-[26px] font-semibold">
+              Types
+            </h2>
+            <ul className="mt-5 grid gap-4 sm:grid-cols-2">
+              {p.types.map((t) => (
+                <li key={t.name} className="flex flex-col overflow-hidden rounded-[3px] border border-line bg-white">
+                  {t.image && <Media img={t.image} ratio="16 / 10" alt="" sizes="(min-width: 640px) 33vw, 100vw" />}
+                  <div className="flex flex-1 flex-col p-5">
+                    <h3 className="text-[17px] font-semibold">{t.name}</h3>
+                    <p className="mt-1.5 text-[15px] leading-snug text-ink-2">{t.text}</p>
+                    {t.liveUrl && (
+                      <a href={t.liveUrl} target="_blank" rel="noopener noreferrer" className="link mt-auto inline-flex items-center gap-1 pt-4 text-[14px]">
+                        Full details <ArrowUpRight className="size-3.5" aria-hidden />
+                        <span className="sr-only"> on {t.name} (opens in a new tab)</span>
+                      </a>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section id="specifications" aria-labelledby="h-specs">
+            <h2 id="h-specs" className="font-display text-[26px] font-semibold">
+              Specifications
+            </h2>
+            <div className="mt-5 overflow-x-auto rounded-[3px] border border-line" tabIndex={0} role="region" aria-label={`${p.name} specifications (scrollable)`}>
+              <table className="w-full min-w-[480px] border-collapse text-left text-[15px]">
+                <caption className="sr-only">Published specifications for {p.name}</caption>
+                <tbody>
+                  {p.facts.map(([k, v]) => (
+                    <tr key={k} className="border-b border-line last:border-0">
+                      <th scope="row" className="w-1/3 bg-paper-2 px-4 py-3 align-top font-semibold">
+                        {k}
+                      </th>
+                      <td className="px-4 py-3 text-ink-2">{v}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 text-[13.5px] text-muted">
+              Only published values are listed. Dimensions, capacities and ratings depend on the configuration and are confirmed in the quotation
+              and datasheet for your project.
+            </p>
+          </section>
+
+          <section id="applications" aria-labelledby="h-apps">
+            <h2 id="h-apps" className="font-display text-[26px] font-semibold">
+              Applications
+            </h2>
+            <ul className="mt-5 flex flex-wrap gap-2">
+              {industries.map((m) => (
+                <li key={m.slug}>
+                  <Link href={`/markets-solutions/${m.slug}/`} className="inline-flex min-h-10 items-center rounded-[3px] border border-line bg-white px-3.5 text-[14.5px] font-medium hover:border-ink hover:text-signal-ink">
+                    {m.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            {stories.length > 0 && (
+              <ul className="mt-6 grid gap-4 sm:grid-cols-2">
+                {stories.map((s) => (
+                  <li key={s.slug}>
+                    <StoryCard s={s} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section id="downloads" aria-labelledby="h-downloads">
+            <h2 id="h-downloads" className="font-display text-[26px] font-semibold">
+              Downloads & technical resources
+            </h2>
+            <ul className="mt-5 divide-y divide-line rounded-[3px] border border-line">
+              <DownloadRow icon={Box} title={`BIM objects — ${p.name.toLowerCase()}`} meta="Revit, IFC and more · BIMobject library" href="/bim/#library" />
+              <DownloadRow icon={FileDown} title="Product brochure" meta="PDF · sent by email after a short form" href={PARDOT.brochure} external />
+              <DownloadRow icon={MessageSquare} title="Datasheets, drawings or project advice" meta="Ask our specialists — non-binding" href={`${ADVICE_HREF.replace("#enquiry", "")}&product=${p.slug}#enquiry`} />
+            </ul>
+          </section>
+
+          <ReviewedNote />
+        </div>
+
+        <aside className="lg:col-span-4">
+          <Reveal className="space-y-4 lg:sticky lg:top-24">
+            <div className="rounded-[3px] border border-ink bg-white p-6">
+              <h2 className="font-display text-[20px] font-semibold">Get a quotation</h2>
+              <p className="mt-2 text-[15px] text-ink-2">
+                Tell us about the building, the number of bays and the vehicles you load. Your enquiry goes to the Dubai team with “{p.name}” already
+                selected.
               </p>
-            </Reveal>
-          </div>
-          <ul className="grid gap-px border border-line bg-line lg:col-span-8">
-            {[
-              { icon: FileText, t: `${p.name} brochure`, m: "PDF · current edition on request", href: `/contact/?product=${p.slug}&type=documents#enquiry` },
-              { icon: FileText, t: `${p.name} datasheet`, m: "PDF · current edition on request", href: `/contact/?product=${p.slug}&type=documents#enquiry` },
-              { icon: Box, t: "BIM objects", m: `Group library · ${SITE.group.bimCount} products`, href: SITE.group.bimUrl },
-            ].map((d, i) => (
-              <Reveal as="li" key={d.t} delay={i * 0.06} className="bg-paper">
-                <Link href={d.href} {...(d.href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="group flex items-center justify-between gap-6 p-6 transition-colors hover:bg-ink hover:text-white">
-                  <span className="flex items-center gap-4">
-                    <span className="grid size-12 place-items-center bg-paper-2 text-signal transition-colors group-hover:bg-signal group-hover:text-white">
-                      <d.icon className="size-5" aria-hidden />
-                    </span>
-                    <span>
-                      <span className="block text-[16px] font-semibold">{d.t}</span>
-                      <span className="block text-[13px] opacity-60">{d.m}</span>
-                    </span>
-                  </span>
-                  <ArrowUpRight className="size-5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden />
-                </Link>
-              </Reveal>
+              <Button href={quoteFor(p.slug)} className="mt-5 w-full" arrow>
+                Request a quote
+              </Button>
+              <a href={SITE.phone.href} className="mt-3 flex items-center justify-center gap-2 text-[15px] font-semibold hover:underline">
+                <Phone className="size-4 text-signal-ink" aria-hidden /> {SITE.phone.display}
+              </a>
+            </div>
+            <div className="rounded-[3px] border border-line bg-paper-2 p-6">
+              <h2 className="text-[16px] font-semibold">Already have this equipment?</h2>
+              <p className="mt-1.5 text-[14.5px] text-ink-2">Maintenance, repairs and upgrades for existing installations.</p>
+              <Link href="/contact-us/?enquiry=service#enquiry" className="link mt-3 inline-block text-[14.5px]">
+                Request service
+              </Link>
+            </div>
+          </Reveal>
+        </aside>
+      </div>
+
+      <section className="border-t border-line bg-paper-2 py-14" aria-labelledby="related">
+        <div className="container-x">
+          <h2 id="related" className="font-display text-[26px] font-semibold">
+            Related products
+          </h2>
+          <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {related.map((r) => (
+              <li key={r.slug}>
+                <ProductCard p={r} />
+              </li>
             ))}
           </ul>
         </div>
       </section>
-
-      {/* Related */}
-      <section className="border-t border-line py-20 lg:py-28">
-        <div className="container-x">
-          <div className="grid gap-12 lg:grid-cols-12">
-            <div className="lg:col-span-5">
-              <SectionHead eyebrow="Works with" title="Complete the bay" />
-              {markets.length > 0 && (
-                <Reveal delay={0.1} className="mt-8">
-                  <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-muted">Used in</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {markets.map((m) => (
-                      <Link key={m.slug} href={`/markets/${m.slug}/`} className="border border-line px-3 py-1.5 text-[13.5px] font-medium transition-colors hover:border-ink hover:bg-ink hover:text-white">
-                        {m.name}
-                      </Link>
-                    ))}
-                  </div>
-                </Reveal>
-              )}
-            </div>
-            <Stagger className="grid gap-px border border-line bg-line sm:grid-cols-3 lg:col-span-7">
-              {p.related.map((slug) => {
-                const r = getProduct(slug)!;
-                return (
-                  <Link key={slug} href={`/products/${slug}/`} className="group/card flex h-full flex-col bg-paper p-6 transition-colors hover:bg-card">
-                    <ProductArt slug={slug} className="h-20 text-ink" />
-                    <span className="mt-6 text-[17px] font-semibold">{r.name}</span>
-                    <span className="mt-1 text-[13.5px] text-muted">{r.short}</span>
-                  </Link>
-                );
-              })}
-            </Stagger>
-          </div>
-          <ReviewedNote className="mt-14" />
-        </div>
-      </section>
-
-      {/* Next product */}
-      <Link href={`/products/${next.slug}/`} className="group/card relative block overflow-hidden bg-ink text-white">
-        <span className="absolute inset-0 origin-left scale-x-0 bg-signal transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/card:scale-x-100" aria-hidden />
-        <div className="container-x relative flex items-center justify-between gap-8 py-14 lg:py-20">
-          <span>
-            <span className="text-[12px] font-semibold uppercase tracking-[0.16em] text-white/60">Next range · {next.no}</span>
-            <span className="mt-2 block font-display text-[clamp(2.25rem,6vw,5rem)] font-semibold leading-none tracking-[-0.045em]">{next.name}</span>
-          </span>
-          <ProductArt slug={next.slug} className="hidden h-28 w-auto text-white sm:block" />
-        </div>
-      </Link>
     </>
+  );
+}
+
+function DownloadRow({ icon: Icon, title, meta, href, external }: { icon: typeof Box; title: string; meta: string; href: string; external?: boolean }) {
+  const inner = (
+    <>
+      <Icon className="size-5 shrink-0 text-signal-ink" aria-hidden />
+      <span className="flex-1">
+        <span className="block font-semibold group-hover:underline">{title}</span>
+        <span className="block text-[13.5px] text-muted">{meta}</span>
+      </span>
+      {external && <ArrowUpRight className="size-4 text-muted" aria-hidden />}
+    </>
+  );
+  const cls = "group flex items-center gap-4 px-5 py-4 hover:bg-paper-2";
+  return (
+    <li>
+      {external ? (
+        <a href={href} target="_blank" rel="noopener noreferrer" className={cls}>
+          {inner}
+          <span className="sr-only"> (opens in a new tab)</span>
+        </a>
+      ) : (
+        <Link href={href} className={cls}>
+          {inner}
+        </Link>
+      )}
+    </li>
   );
 }

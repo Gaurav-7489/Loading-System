@@ -1,60 +1,185 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
-import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { useId, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, ImagePlus, X } from "lucide-react";
-import { EMIRATES, SITE } from "@/lib/site";
+import { useRef, useState, type ReactNode } from "react";
+import { AlertCircle, CheckCircle2, ExternalLink, Mail, Phone, RotateCcw } from "lucide-react";
+import { EMIRATES, PARDOT, SITE } from "@/lib/site";
 import { PRODUCTS } from "@/lib/products";
-import { EASE, cn } from "@/lib/utils";
+import { COUNTRIES, DEFAULT_COUNTRY, GCC } from "@/lib/countries";
+import { FORM_ENDPOINT, SubmitError, readAttribution, sendEnquiry, type EnquiryKind, type EnquiryPayload } from "@/lib/crm";
 import { SubmitButton } from "@/components/ui/Button";
 
-/**
- * Submission: if NEXT_PUBLIC_FORM_ENDPOINT is set, forms POST multipart data
- * there (the endpoint must validate server-side, rate-limit and route sales vs
- * service — K2/E3/E4). Without an endpoint, the visitor's email app opens with
- * the enquiry pre-filled and addressed to the right inbox, so nothing is lost.
- */
-const ENDPOINT = process.env.NEXT_PUBLIC_FORM_ENDPOINT;
+/* ------------------------------------------------------------------ Types */
 
 type Errors = Record<string, string>;
-type Kind = "sales" | "service";
+type Status =
+  | { s: "idle" }
+  | { s: "sending" }
+  | { s: "sent"; reference?: string }
+  | { s: "mailto" }
+  | { s: "failed"; reason: SubmitError["reason"]; message?: string };
 
-function validate(fd: FormData, required: string[]): Errors {
+type Spec = {
+  kind: EnquiryKind;
+  route: EnquiryPayload["route"];
+  required: string[];
+  inbox: string;
+  subject: (fd: FormData) => string;
+};
+
+const SPECS: Record<EnquiryKind, Spec> = {
+  quote: {
+    kind: "quote",
+    route: "sales",
+    required: ["firstName", "lastName", "email", "country", "location", "product", "message"],
+    inbox: SITE.email.sales,
+    subject: (fd) => `Quotation request — ${fd.get("product") || "Loading bay equipment"} — ${fd.get("company") || fd.get("lastName")}`,
+  },
+  service: {
+    kind: "service",
+    route: "service",
+    required: ["urgency", "firstName", "lastName", "phone", "email", "country", "location", "site", "equipment", "message"],
+    inbox: SITE.email.service,
+    subject: (fd) => `Service request — ${fd.get("urgency")} — ${fd.get("site")}`,
+  },
+  advice: {
+    kind: "advice",
+    route: "technical",
+    required: ["firstName", "lastName", "email", "company", "country", "location", "message"],
+    inbox: SITE.email.sales,
+    subject: (fd) => `Technical advice — ${fd.get("project") || "Project"} — ${fd.get("company")}`,
+  },
+};
+
+const LABELS: Record<string, string> = {
+  firstName: "First name",
+  lastName: "Last name",
+  email: "Email",
+  phone: "Phone",
+  company: "Company",
+  country: "Country",
+  location: "Emirate / city",
+  product: "Product",
+  message: "Message",
+  urgency: "Urgency",
+  site: "Site name and address",
+  equipment: "Equipment",
+};
+
+/* ------------------------------------------------------------- Validation */
+
+function validate(fd: FormData, spec: Spec): Errors {
   const e: Errors = {};
-  for (const k of required) if (!String(fd.get(k) ?? "").trim()) e[k] = "This field is required.";
-  const email = String(fd.get("email") ?? "");
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) e.email = "Enter a valid email address, like name@company.ae.";
-  const phone = String(fd.get("phone") ?? "");
-  if (phone && phone.replace(/[^\d]/g, "").length < 8) e.phone = "Enter a phone number with at least 8 digits, like +971 50 123 4567.";
-  if (!fd.get("consent")) e.consent = "Please confirm you have read the privacy notice.";
+  const val = (k: string) => String(fd.get(k) ?? "").trim();
+  for (const k of spec.required) if (!val(k)) e[k] = `Enter ${article(LABELS[k] ?? k)}.`;
+  if (val("email") && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val("email"))) e.email = "Enter an email address in the format name@company.com.";
+  if (val("phone") && val("phone").replace(/\D/g, "").length < 7) e.phone = "Enter a phone number with the country code, for example +971 50 123 4567.";
+  if (val("bays") && !/^\d{1,4}$/.test(val("bays"))) e.bays = "Enter the number of loading bays as a whole number.";
+  if (e.urgency) e.urgency = "Choose how urgent the request is.";
+  if (e.location) e.location = val("country") === DEFAULT_COUNTRY ? "Choose the emirate where the site is." : "Enter the city or region of the site.";
   return e;
 }
 
-async function submit(kind: Kind, fd: FormData) {
-  fd.set("form", kind);
-  if (fd.get("company_website")) return; // honeypot
-  if (ENDPOINT) {
-    const res = await fetch(ENDPOINT, { method: "POST", body: fd, headers: { Accept: "application/json" } });
-    if (!res.ok) throw new Error("send-failed");
-    return;
-  }
-  const to = kind === "service" ? SITE.email.service : SITE.email.sales;
-  const subject = kind === "service" ? `Service request — ${fd.get("urgency") ?? ""} — ${fd.get("site") ?? ""}` : `Quote enquiry — ${fd.get("product") ?? ""} — ${fd.get("company") ?? ""}`;
-  const body = [...fd.entries()]
-    .filter(([k, v]) => typeof v === "string" && v && !["consent", "form", "company_website"].includes(k))
-    .map(([k, v]) => `${k[0].toUpperCase() + k.slice(1)}: ${v}`)
-    .join("\n");
-  const photos = fd.getAll("photos").filter((f) => f instanceof File && f.size > 0);
-  const note = photos.length ? `\n\n(Please attach the ${photos.length} photo(s) you selected to this email.)` : "";
-  window.location.href = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body + note)}`;
-  await new Promise((r) => setTimeout(r, 600));
+const article = (label: string) => {
+  const l = label.toLowerCase();
+  return /^(email|emirate)/.test(l) ? `an ${l}` : l === "message" ? "a message" : `your ${l}`;
+};
+
+function buildPayload(fd: FormData, spec: Spec): EnquiryPayload {
+  const s = (k: string) => String(fd.get(k) ?? "").trim();
+  const country = s("country");
+  const details: Record<string, string> = {};
+  for (const k of ["projectType", "bays", "timeline", "urgency", "site", "equipment", "identifier", "project", "stage", "role"]) if (s(k)) details[k] = s(k);
+  return {
+    kind: spec.kind,
+    route: spec.route,
+    firstName: s("firstName"),
+    lastName: s("lastName"),
+    email: s("email"),
+    phone: s("phone"),
+    company: s("company"),
+    country,
+    countryPardotValue: COUNTRIES.find((c) => c.name === country)?.pardot,
+    projectLocation: s("location"),
+    product: s("product") || s("equipment") || undefined,
+    message: s("message"),
+    details,
+    marketingOptIn: fd.get("marketing") === "yes",
+    attribution: readAttribution(),
+    page: typeof location !== "undefined" ? location.pathname + location.search : "",
+    submittedAt: new Date().toISOString(),
+  };
+}
+
+function mailtoFor(p: EnquiryPayload, spec: Spec, fd: FormData) {
+  const lines = [
+    `Name: ${p.firstName} ${p.lastName}`,
+    p.company ? `Company: ${p.company}` : null,
+    `Email: ${p.email}`,
+    p.phone ? `Phone: ${p.phone}` : null,
+    `Country: ${p.country}`,
+    `Location: ${p.projectLocation}`,
+    p.product ? `Product: ${p.product}` : null,
+    ...Object.entries(p.details).map(([k, v]) => `${k}: ${v}`),
+    "",
+    p.message,
+    "",
+    `Marketing e-mails: ${p.marketingOptIn ? "yes" : "no"}`,
+  ].filter((x): x is string => typeof x === "string");
+  return `mailto:${spec.inbox}?subject=${encodeURIComponent(spec.subject(fd))}&body=${encodeURIComponent(lines.join("\n"))}`;
+}
+
+/* --------------------------------------------------------------- Hook */
+
+function useEnquiry(kind: EnquiryKind) {
+  const spec = SPECS[kind];
+  const [errors, setErrors] = useState<Errors>({});
+  const [status, setStatus] = useState<Status>({ s: "idle" });
+  const inFlight = useRef(false);
+  const summary = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const submit = async () => {
+    const form = formRef.current;
+    if (!form || inFlight.current) return; // prevents duplicate submission
+    const fd = new FormData(form);
+    if (fd.get("company_website")) return; // honeypot
+    const e = validate(fd, spec);
+    setErrors(e);
+    if (Object.keys(e).length) {
+      setStatus({ s: "idle" });
+      requestAnimationFrame(() => summary.current?.focus());
+      return;
+    }
+    const payload = buildPayload(fd, spec);
+    if (!FORM_ENDPOINT) {
+      // No online endpoint configured: hand over to the visitor's email app, honestly labelled.
+      window.location.href = mailtoFor(payload, spec, fd);
+      setStatus({ s: "mailto" });
+      return;
+    }
+    inFlight.current = true;
+    setStatus({ s: "sending" });
+    try {
+      const r = await sendEnquiry(payload);
+      setStatus({ s: "sent", reference: r.reference });
+      window.dispatchEvent(new CustomEvent("lsme:enquiry", { detail: { kind, route: spec.route } }));
+    } catch (err) {
+      const se = err instanceof SubmitError ? err : new SubmitError("server");
+      setStatus({ s: "failed", reason: se.reason, message: se.message !== se.reason ? se.message : undefined });
+      requestAnimationFrame(() => summary.current?.focus());
+    } finally {
+      inFlight.current = false;
+    }
+  };
+
+  return { spec, errors, status, setStatus, submit, summary, formRef };
 }
 
 /* ------------------------------------------------------------- Fields */
 
 function Field({
+  id,
   name,
   label,
   error,
@@ -63,149 +188,152 @@ function Field({
   className,
   children,
 }: {
+  id: string;
   name: string;
   label: string;
   error?: string;
   hint?: string;
   required?: boolean;
   className?: string;
-  children: (props: { id: string; "aria-invalid": boolean; "aria-describedby"?: string; name: string; required?: boolean }) => ReactNode;
+  children: (p: { id: string; name: string; "aria-invalid": boolean; "aria-describedby"?: string; "aria-required"?: boolean }) => ReactNode;
 }) {
-  const id = useId();
   const describedBy = [hint && `${id}-hint`, error && `${id}-err`].filter(Boolean).join(" ") || undefined;
   return (
     <div className={className}>
       <label htmlFor={id} className="label">
-        {label} {required ? <span className="text-signal-ink" aria-hidden>*</span> : <span className="font-normal text-muted">(optional)</span>}
+        {label} {required ? <span className="font-normal text-signal-ink">(required)</span> : <span className="font-normal text-muted">(optional)</span>}
       </label>
-      {children({ id, name, required, "aria-invalid": !!error, "aria-describedby": describedBy })}
-      {hint && !error && (
-        <p id={`${id}-hint`} className="mt-1.5 text-[12.5px] text-muted">
+      {hint && (
+        <p id={`${id}-hint`} className="-mt-0.5 mb-1.5 text-[13.5px] text-muted">
           {hint}
         </p>
       )}
-      <AnimatePresence>
-        {error && (
-          <motion.p
-            id={`${id}-err`}
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            className="flex items-center gap-1.5 overflow-hidden pt-1.5 text-[13px] font-medium text-signal-ink"
-          >
-            <AlertCircle className="size-3.5 shrink-0" aria-hidden /> {error}
-          </motion.p>
-        )}
-      </AnimatePresence>
+      {children({ id, name, "aria-invalid": !!error, "aria-describedby": describedBy, "aria-required": required || undefined })}
+      {error && (
+        <p id={`${id}-err`} className="mt-1.5 flex items-start gap-1.5 text-[14px] font-medium text-signal-ink">
+          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden /> {error}
+        </p>
+      )}
     </div>
   );
 }
 
-function Select({ options, placeholder, defaultValue, ...p }: { options: readonly string[] | { value: string; label: string }[]; placeholder: string; defaultValue?: string } & Record<string, unknown>) {
+function Select({ children, ...p }: { children: ReactNode } & React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <div className="relative">
-      <select {...p} defaultValue={defaultValue ?? ""} className="field appearance-none pr-10">
-        <option value="" disabled>
-          {placeholder}
-        </option>
-        {options.map((o) =>
-          typeof o === "string" ? (
-            <option key={o}>{o}</option>
-          ) : (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ),
-        )}
+      <select {...p} className="field appearance-none pr-10">
+        {children}
       </select>
-      <svg className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2" viewBox="0 0 16 16" aria-hidden>
-        <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <svg className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2" viewBox="0 0 16 16" aria-hidden>
+        <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" />
       </svg>
     </div>
   );
 }
 
-function ChoiceCards({
-  name,
-  legend,
-  options,
-  value,
-  onChange,
-  error,
-}: {
-  name: string;
-  legend: string;
-  options: { value: string; label: string; desc?: string; tone?: "urgent" }[];
-  value: string;
-  onChange: (v: string) => void;
-  error?: string;
-}) {
-  const id = useId();
+/** Country (UAE preselected) + a location field that suits the chosen country. */
+function CountryLocation({ fid, errors, siteLabel = "project" }: { fid: string; errors: Errors; siteLabel?: string }) {
+  const [country, setCountry] = useState<string>(DEFAULT_COUNTRY);
+  const uae = country === DEFAULT_COUNTRY;
+  const gccOthers = GCC.filter((c) => c !== DEFAULT_COUNTRY);
   return (
-    <fieldset aria-describedby={error ? `${id}-err` : undefined}>
-      <legend className="label">
-        {legend} <span className="text-signal-ink" aria-hidden>*</span>
-      </legend>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {options.map((o) => {
-          const on = value === o.value;
-          return (
-            <label
-              key={o.value}
-              className={cn(
-                "relative flex cursor-pointer items-start gap-3 border p-4 transition-colors",
-                on ? "border-ink" : "border-line hover:border-ink/40",
-              )}
-            >
-              <input type="radio" name={name} value={o.value} checked={on} onChange={() => onChange(o.value)} className="peer sr-only" />
-              {on && <motion.span layoutId={`${name}-sel`} className="absolute inset-0 bg-ink" transition={{ type: "spring", stiffness: 400, damping: 34 }} />}
-              <span
-                className={cn(
-                  "relative mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border-2 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-signal",
-                  on ? "border-white" : "border-ink/40",
-                )}
-              >
-                {on && <span className="size-1.5 rounded-full bg-white" />}
-              </span>
-              <span className="relative">
-                <span className={cn("flex items-center gap-2 text-[14.5px] font-semibold", on && "text-white")}>
-                  {o.tone === "urgent" && <span className="size-2 rounded-full bg-signal" aria-hidden />}
-                  {o.label}
-                </span>
-                {o.desc && <span className={cn("mt-0.5 block text-[12.5px]", on ? "text-white/70" : "text-muted")}>{o.desc}</span>}
-              </span>
-            </label>
-          );
-        })}
-      </div>
-      {error && (
-        <p id={`${id}-err`} className="mt-1.5 flex items-center gap-1.5 text-[13px] font-medium text-signal-ink">
-          <AlertCircle className="size-3.5" aria-hidden /> {error}
-        </p>
+    <>
+      <Field id={`${fid}-country`} name="country" label="Country" required error={errors.country}>
+        {(p) => (
+          <Select {...p} value={country} onChange={(e) => setCountry(e.target.value)} autoComplete="country-name">
+            <option value={DEFAULT_COUNTRY}>{DEFAULT_COUNTRY}</option>
+            <optgroup label="Gulf region">
+              {gccOthers.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="All countries">
+              {COUNTRIES.filter((c) => !(GCC as readonly string[]).includes(c.name))
+                .sort((a, b) => a.name.localeCompare(b.name))
+                .map((c) => (
+                  <option key={c.pardot} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+            </optgroup>
+          </Select>
+        )}
+      </Field>
+      {uae ? (
+        <Field key="emirate" id={`${fid}-location`} name="location" label={`Emirate of the ${siteLabel}`} required error={errors.location}>
+          {(p) => (
+            <Select {...p} defaultValue="">
+              <option value="" disabled>
+                Select an emirate
+              </option>
+              {EMIRATES.map((e) => (
+                <option key={e}>{e}</option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      ) : (
+        <Field key="city" id={`${fid}-location`} name="location" label={`City or region of the ${siteLabel}`} required error={errors.location}>
+          {(p) => <input {...p} className="field" autoComplete="address-level2" />}
+        </Field>
       )}
-    </fieldset>
+    </>
   );
 }
 
-function Consent({ error }: { error?: string }) {
+function NameFields({ fid, errors }: { fid: string; errors: Errors }) {
   return (
-    <div>
-      <label className="flex cursor-pointer items-start gap-3 text-[13.5px] leading-relaxed text-ink-2">
-        <input type="checkbox" name="consent" aria-invalid={!!error} className="mt-0.5 size-4 shrink-0 accent-signal" />
-        <span>
-          I have read the{" "}
-          <Link href="/privacy/" className="font-semibold underline underline-offset-2">
-            privacy notice
-          </Link>{" "}
-          and agree that Loading Systems Middle East may use these details to respond to my request.
-        </span>
-      </label>
-      {error && <p className="mt-1.5 pl-7 text-[13px] font-medium text-signal-ink">{error}</p>}
+    <>
+      <Field id={`${fid}-firstName`} name="firstName" label="First name" required error={errors.firstName}>
+        {(p) => <input {...p} autoComplete="given-name" className="field" />}
+      </Field>
+      <Field id={`${fid}-lastName`} name="lastName" label="Last name" required error={errors.lastName}>
+        {(p) => <input {...p} autoComplete="family-name" className="field" />}
+      </Field>
+    </>
+  );
+}
+
+function ContactFields({ fid, errors, phoneRequired, companyRequired, phoneHint }: { fid: string; errors: Errors; phoneRequired?: boolean; companyRequired?: boolean; phoneHint?: string }) {
+  return (
+    <>
+      <Field id={`${fid}-email`} name="email" label="Email" required error={errors.email}>
+        {(p) => <input {...p} type="email" autoComplete="email" inputMode="email" spellCheck={false} className="field" />}
+      </Field>
+      <Field id={`${fid}-phone`} name="phone" label="Phone" required={phoneRequired} error={errors.phone} hint={phoneHint ?? "Include the country code, e.g. +971."}>
+        {(p) => <input {...p} type="tel" autoComplete="tel" inputMode="tel" className="field" />}
+      </Field>
+      <Field id={`${fid}-company`} name="company" label="Company" required={companyRequired} error={errors.company} className="sm:col-span-2">
+        {(p) => <input {...p} autoComplete="organization" className="field" />}
+      </Field>
+    </>
+  );
+}
+
+/** Optional, unticked marketing subscription — separate from processing the enquiry. */
+function MarketingAndPrivacy({ fid }: { fid: string }) {
+  return (
+    <div className="space-y-4 sm:col-span-2">
+      <div className="flex items-start gap-3 rounded-[3px] border border-line bg-paper-2 p-4">
+        <input id={`${fid}-marketing`} type="checkbox" name="marketing" value="yes" className="mt-1 size-5 shrink-0 accent-[#1d1d1b]" />
+        <label htmlFor={`${fid}-marketing`} className="text-[14.5px] leading-relaxed text-ink-2">
+          <span className="font-semibold text-ink">Keep me informed (optional).</span> Send me occasional news about Loading Systems products and
+          services. You can unsubscribe at any time. Your enquiry is handled whether or not you tick this box.
+        </label>
+      </div>
+      <p className="text-[13.5px] leading-relaxed text-muted">
+        We use your details to respond to this enquiry, as described in our{" "}
+        <Link href="/privacy/" className="link">
+          privacy notice
+        </Link>
+        .
+      </p>
     </div>
   );
 }
 
-/** Off-screen honeypot: real people never fill it in (E6; add Turnstile on the endpoint). */
 function Honeypot() {
   return (
     <div aria-hidden className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
@@ -217,301 +345,367 @@ function Honeypot() {
   );
 }
 
-/* ---------------------------------------------------------- Success */
+/* --------------------------------------------------- Status messages */
 
-function Success({ kind, onReset }: { kind: Kind; onReset: () => void }) {
-  const steps =
-    kind === "sales"
-      ? ["The Dubai team reviews your enquiry during office hours.", "An advisor contacts you to confirm the details of your project.", "You receive a recommendation and quotation."]
-      : ["The service team reviews your request during office hours.", "We call you to confirm the fault and the equipment.", "An engineer visit or spare part is arranged."];
+function StatusPanel({
+  errors,
+  status,
+  refEl,
+  fid,
+  onRetry,
+  kind,
+}: {
+  errors: Errors;
+  status: Status;
+  refEl: React.RefObject<HTMLDivElement | null>;
+  fid: string;
+  onRetry: () => void;
+  kind: EnquiryKind;
+}) {
+  const keys = Object.keys(errors);
   return (
-    <motion.div
-      role="status"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.7, ease: EASE }}
-      className="border border-ink bg-card p-8 sm:p-10"
-    >
-      <svg viewBox="0 0 52 52" className="size-14" aria-hidden>
-        <motion.circle cx="26" cy="26" r="24" fill="none" stroke="#c8361a" strokeWidth="3" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.7, ease: EASE }} />
-        <motion.path d="M15 27l7 7 15-15" fill="none" stroke="#111" strokeWidth="3.5" strokeLinecap="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.5, delay: 0.5, ease: EASE }} />
-      </svg>
-      <h3 className="mt-6 font-display text-3xl font-semibold tracking-[-0.03em]">
-        {kind === "sales" ? "Thank you — your enquiry is on its way." : "Thank you — your service request is on its way."}
-      </h3>
-      {!ENDPOINT && (
-        <p className="mt-3 text-[14.5px] text-muted">
-          Your email app has opened with the details filled in. Press send to deliver it to{" "}
-          <strong className="text-ink">{kind === "service" ? SITE.email.service : SITE.email.sales}</strong>.
-        </p>
+    <div ref={refEl} tabIndex={-1} className="outline-none">
+      {keys.length > 0 && (
+        <div role="alert" className="mb-6 rounded-[3px] border-l-4 border-signal bg-signal-soft p-4 text-[15px]">
+          <p className="font-semibold">
+            {keys.length === 1 ? "There is 1 problem" : `There are ${keys.length} problems`} with your form:
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {keys.map((k) => (
+              <li key={k}>
+                <a href={`#${fid}-${k}`} className="link">
+                  {errors[k]}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
-      <p className="mt-6 text-[12px] font-semibold uppercase tracking-[0.14em] text-muted">What happens next</p>
-      <ol className="mt-3 space-y-3">
-        {steps.map((s, i) => (
-          <motion.li
-            key={s}
-            initial={{ opacity: 0, x: -10 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.8 + i * 0.12, duration: 0.5, ease: EASE }}
-            className="flex gap-4 text-[15px]"
-          >
-            <span className="font-display font-semibold text-signal-ink">0{i + 1}</span> {s}
-          </motion.li>
-        ))}
-      </ol>
-      <p className="mt-6 text-[14px] text-ink-2">
-        Urgent? Call <a href={SITE.phone.href} className="font-semibold underline underline-offset-2">{SITE.phone.display}</a> — Mon–Fri 09:00–17:00, Sat 09:00–13:00.
-      </p>
-      <button type="button" onClick={onReset} className="mt-6 text-[14px] font-semibold underline underline-offset-4 hover:text-signal-ink">
-        Send another {kind === "sales" ? "enquiry" : "request"}
-      </button>
-    </motion.div>
-  );
-}
-
-function useFormState(kind: Kind, required: string[], extra?: (fd: FormData, e: Errors) => void) {
-  const [errors, setErrors] = useState<Errors>({});
-  const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
-  const summary = useRef<HTMLDivElement>(null);
-  const onSubmit = async (ev: React.FormEvent<HTMLFormElement>) => {
-    ev.preventDefault();
-    const fd = new FormData(ev.currentTarget);
-    const e = validate(fd, required);
-    extra?.(fd, e);
-    setErrors(e);
-    if (Object.keys(e).length) {
-      setTimeout(() => summary.current?.focus(), 50);
-      return;
-    }
-    setState("sending");
-    try {
-      await submit(kind, fd);
-      setState("sent");
-    } catch {
-      setState("failed");
-    }
-  };
-  return { errors, state, setState, onSubmit, summary };
-}
-
-function ErrorSummary({ errors, refEl, failed }: { errors: Errors; refEl: React.RefObject<HTMLDivElement | null>; failed: boolean }) {
-  const n = Object.keys(errors).length;
-  return (
-    <div ref={refEl} tabIndex={-1} aria-live="assertive" className="outline-none">
-      <AnimatePresence>
-        {(n > 0 || failed) && (
-          <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            className="mb-6 flex items-start gap-3 border-l-4 border-signal bg-signal-soft p-4 text-[14px]"
-          >
-            <AlertCircle className="mt-0.5 size-4 shrink-0 text-signal-ink" aria-hidden />
-            {failed ? (
-              <span>
-                Sorry, the form could not be sent. Please call <a className="font-semibold underline" href={SITE.phone.href}>{SITE.phone.display}</a> or email{" "}
-                <a className="font-semibold underline" href={`mailto:${SITE.email.sales}`}>{SITE.email.sales}</a>.
-              </span>
-            ) : (
-              <span>
-                <strong>{n === 1 ? "1 field needs" : `${n} fields need`} your attention.</strong> Please check the highlighted fields below.
-              </span>
+      {status.s === "failed" && (
+        <div role="alert" className="mb-6 rounded-[3px] border-l-4 border-signal bg-signal-soft p-4 text-[15px]">
+          <p className="font-semibold">
+            {status.reason === "network"
+              ? "Your enquiry was not sent — the connection failed."
+              : status.reason === "rejected"
+                ? "Your enquiry was not accepted."
+                : "Your enquiry was not sent — our system did not respond correctly."}
+          </p>
+          <p className="mt-1 text-ink-2">
+            {status.message ? `${status.message} ` : ""}Your answers are still filled in below. Try again, or contact us directly.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+            <button type="button" onClick={onRetry} className="inline-flex items-center gap-1.5 font-semibold text-signal-ink underline underline-offset-2">
+              <RotateCcw className="size-4" aria-hidden /> Try again
+            </button>
+            <a href={SITE.phone.href} className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-2">
+              <Phone className="size-4" aria-hidden /> {SITE.phone.display}
+            </a>
+            {kind === "quote" && (
+              <a href={PARDOT.quote} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-2">
+                <ExternalLink className="size-4" aria-hidden /> Use our existing quotation form
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
             )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-/* ------------------------------------------------------- Sales form */
-
-const REQUEST_TYPES = ["New building or project", "Replacing existing equipment", "Upgrade or modernisation", "Documents or BIM files", "Something else"];
-const PRODUCT_OPTIONS = [...PRODUCTS.map((p) => ({ value: p.name, label: p.name })), { value: "Not sure yet", label: "Not sure yet — please advise" }];
-
-export function EnquiryForm() {
-  const params = useSearchParams();
-  const pre = PRODUCTS.find((p) => p.slug === params.get("product"))?.name;
-  const preType = params.get("type") === "documents" ? REQUEST_TYPES[3] : undefined;
-  const bay = params.get("bay");
-  const preMessage = bay ? `I would like a quotation for a loading bay with: ${bay}.` : undefined;
-  const f = useFormState("sales", ["name", "company", "email", "phone", "emirate", "type", "product"]);
-  const e = f.errors;
-
-  if (f.state === "sent") return <Success kind="sales" onReset={() => f.setState("idle")} />;
-
+function Done({ kind, status, onReset }: { kind: EnquiryKind; status: Status; onReset: () => void }) {
+  const what = kind === "quote" ? "quotation request" : kind === "service" ? "service request" : "request for advice";
+  if (status.s === "mailto") {
+    return (
+      <div role="status" className="rounded-[3px] border border-ink bg-white p-6 sm:p-8">
+        <Mail className="size-10 text-ink" aria-hidden />
+        <h3 className="mt-4 font-display text-[26px] font-semibold leading-tight">Almost done — send the email to finish</h3>
+        <p className="mt-2 text-[15.5px] text-ink-2">
+          Your email app should have opened with your {what} filled in, addressed to <strong>{SPECS[kind].inbox}</strong>. Your request is only
+          sent when you press send there.
+        </p>
+        <ul className="mt-5 space-y-2 text-[15px]">
+          <li>
+            Email app didn’t open?{" "}
+            <a href={`mailto:${SPECS[kind].inbox}`} className="link">
+              Email {SPECS[kind].inbox}
+            </a>
+          </li>
+          {kind === "quote" && (
+            <li>
+              Prefer an online form?{" "}
+              <a href={PARDOT.quote} target="_blank" rel="noopener noreferrer" className="link">
+                Use our existing quotation form<span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </li>
+          )}
+          <li>
+            Or call{" "}
+            <a href={SITE.phone.href} className="link">
+              {SITE.phone.display}
+            </a>
+          </li>
+        </ul>
+        <button type="button" onClick={onReset} className="mt-6 text-[14.5px] font-semibold underline underline-offset-4">
+          Back to the form
+        </button>
+      </div>
+    );
+  }
+  const steps =
+    kind === "service"
+      ? ["The service team reviews your request during office hours.", "We call you to confirm the fault and the equipment.", "A technician visit or spare part is arranged."]
+      : kind === "advice"
+        ? ["A specialist reviews your project information.", "We contact you to discuss drawings, BIM objects or specifications.", "You receive advice tailored to the project."]
+        : ["The Dubai team reviews your enquiry during office hours.", "An advisor contacts you to confirm the project details.", "You receive a recommendation and quotation."];
   return (
-    <form noValidate onSubmit={f.onSubmit} className="relative">
-      <ErrorSummary errors={e} refEl={f.summary} failed={f.state === "failed"} />
+    <div role="status" className="rounded-[3px] border border-go/40 bg-go-soft p-6 sm:p-8">
+      <CheckCircle2 className="size-10 text-go" aria-hidden />
+      <h3 className="mt-4 font-display text-[26px] font-semibold leading-tight">Thank you — we have received your {what}.</h3>
+      {status.s === "sent" && status.reference && (
+        <p className="mt-2 text-[15.5px]">
+          Reference: <strong>{status.reference}</strong>
+        </p>
+      )}
+      <p className="mt-5 text-[13px] font-semibold uppercase tracking-[0.12em] text-muted">What happens next</p>
+      <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-[15.5px]">
+        {steps.map((s) => (
+          <li key={s}>{s}</li>
+        ))}
+      </ol>
+      <p className="mt-5 text-[15px] text-ink-2">
+        Urgent? Call{" "}
+        <a href={SITE.phone.href} className="link">
+          {SITE.phone.display}
+        </a>{" "}
+        ({SITE.hoursShort}).
+      </p>
+      <button type="button" onClick={onReset} className="mt-5 text-[14.5px] font-semibold underline underline-offset-4">
+        Send another request
+      </button>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------- Forms */
+
+function FormShell({
+  kind,
+  label,
+  children,
+  submitLabel,
+  note,
+}: {
+  kind: EnquiryKind;
+  label: string;
+  children: (ctx: { fid: string; errors: Errors }) => ReactNode;
+  submitLabel: string;
+  note: string;
+}) {
+  const f = useEnquiry(kind);
+  const fid = `f-${kind}`;
+  if (f.status.s === "sent" || f.status.s === "mailto") return <Done kind={kind} status={f.status} onReset={() => f.setStatus({ s: "idle" })} />;
+  return (
+    <form
+      ref={f.formRef}
+      noValidate
+      aria-label={label}
+      aria-busy={f.status.s === "sending"}
+      onSubmit={(e) => {
+        e.preventDefault();
+        f.submit();
+      }}
+      className="relative"
+    >
+      <StatusPanel errors={f.errors} status={f.status} refEl={f.summary} fid={fid} onRetry={f.submit} kind={kind} />
       <Honeypot />
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Field name="name" label="Full name" required error={e.name}>
-          {(p) => <input {...p} autoComplete="name" className="field" />}
-        </Field>
-        <Field name="company" label="Company" required error={e.company}>
-          {(p) => <input {...p} autoComplete="organization" className="field" />}
-        </Field>
-        <Field name="email" label="Email" required error={e.email}>
-          {(p) => <input {...p} type="email" autoComplete="email" inputMode="email" className="field" placeholder="name@company.ae" />}
-        </Field>
-        <Field name="phone" label="Phone" required error={e.phone} hint="Include the country code, e.g. +971.">
-          {(p) => <input {...p} type="tel" autoComplete="tel" inputMode="tel" className="field" placeholder="+971 50 123 4567" />}
-        </Field>
-        <Field name="emirate" label="Emirate / project location" required error={e.emirate}>
-          {(p) => <Select {...p} options={EMIRATES} placeholder="Select emirate" />}
-        </Field>
-        <Field name="type" label="Request type" required error={e.type}>
-          {(p) => <Select {...p} options={REQUEST_TYPES} placeholder="Select request type" defaultValue={preType} />}
-        </Field>
-        <Field name="product" label="Product" required error={e.product}>
-          {(p) => <Select {...p} options={PRODUCT_OPTIONS} placeholder="Select product" defaultValue={pre ?? (bay ? "Not sure yet" : undefined)} />}
-        </Field>
-        <Field name="timeline" label="Timeline">
-          {(p) => <Select {...p} options={["As soon as possible", "Within 3 months", "3–6 months", "6–12 months", "Just researching"]} placeholder="When do you need it?" />}
-        </Field>
-        <Field name="message" label="Project details" className="sm:col-span-2" hint="Number of bays, building type, temperature control, existing equipment…">
-          {(p) => <textarea {...p} rows={5} className="field resize-y" defaultValue={preMessage} />}
-        </Field>
-        <div className="sm:col-span-2">
-          <Consent error={e.consent} />
-        </div>
+      <fieldset disabled={f.status.s === "sending"} className="grid gap-5 sm:grid-cols-2">
+        {children({ fid, errors: f.errors })}
+      </fieldset>
+      <div className="mt-7 flex flex-wrap items-center gap-4">
+        <SubmitButton loading={f.status.s === "sending"} variant={kind === "quote" ? "signal" : "ink"}>
+          {submitLabel}
+        </SubmitButton>
+        <p className="text-[14px] text-muted">{note}</p>
       </div>
-      <div className="mt-8 flex flex-wrap items-center gap-5">
-        <SubmitButton loading={f.state === "sending"}>Send enquiry</SubmitButton>
-        <p className="text-[13px] text-muted">Goes directly to the Dubai sales team.</p>
-      </div>
+      <p className="sr-only" aria-live="polite">
+        {f.status.s === "sending" ? "Sending your request…" : ""}
+      </p>
     </form>
   );
 }
 
-/* ----------------------------------------------------- Service form */
+const PRODUCT_OPTIONS = [...PRODUCTS.map((p) => p.name), "Not sure yet — please advise"];
+
+export function QuoteForm({ product }: { product?: string }) {
+  const preselected = PRODUCTS.find((p) => p.slug === product)?.name;
+  return (
+    <FormShell kind="quote" label="Equipment quotation" submitLabel="Send quotation request" note="Goes to the Dubai sales team.">
+      {({ fid, errors }) => (
+        <>
+          <NameFields fid={fid} errors={errors} />
+          <ContactFields fid={fid} errors={errors} />
+          <CountryLocation fid={fid} errors={errors} />
+          <Field id={`${fid}-product`} name="product" label="Product" required error={errors.product} hint={preselected ? "Pre-selected from the page you came from — change it if needed." : undefined}>
+            {(p) => (
+              <Select {...p} defaultValue={preselected ?? ""}>
+                <option value="" disabled>
+                  Select a product
+                </option>
+                {PRODUCT_OPTIONS.map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field id={`${fid}-projectType`} name="projectType" label="Project type" error={errors.projectType}>
+            {(p) => (
+              <Select {...p} defaultValue="">
+                <option value="">Select a project type</option>
+                {["New building", "Extension of an existing building", "Replacing existing equipment", "Upgrade or modernisation"].map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field id={`${fid}-bays`} name="bays" label="Number of loading bays" error={errors.bays}>
+            {(p) => <input {...p} inputMode="numeric" className="field" />}
+          </Field>
+          <Field id={`${fid}-timeline`} name="timeline" label="Timeline" error={errors.timeline}>
+            {(p) => (
+              <Select {...p} defaultValue="">
+                <option value="">When do you need it?</option>
+                {["As soon as possible", "Within 3 months", "3–6 months", "6–12 months", "Researching options"].map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field id={`${fid}-message`} name="message" label="Project details" required error={errors.message} hint="Building type, vehicles you load, temperature control, existing equipment…" className="sm:col-span-2">
+            {(p) => <textarea {...p} rows={5} className="field resize-y" />}
+          </Field>
+          <MarketingAndPrivacy fid={fid} />
+        </>
+      )}
+    </FormShell>
+  );
+}
 
 const URGENCY = [
-  { value: "Breakdown — bay out of use", label: "Breakdown", desc: "The bay cannot be used.", tone: "urgent" as const },
+  { value: "Breakdown — bay out of use", label: "Breakdown", desc: "The bay cannot be used." },
   { value: "Fault — bay still working", label: "Fault", desc: "Working, but needs attention." },
-  { value: "Planned maintenance or inspection", label: "Maintenance", desc: "Schedule an inspection or service." },
-  { value: "Spare parts", label: "Spare parts", desc: "I need a part identified or supplied." },
+  { value: "Planned maintenance or inspection", label: "Maintenance", desc: "Schedule maintenance or an inspection." },
+  { value: "Modernisation or upgrade", label: "Upgrade", desc: "Improve or extend existing equipment." },
 ];
 
-export function ServiceForm() {
-  const [urgency, setUrgency] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
-  const fileInput = useRef<HTMLInputElement>(null);
-  const f = useFormState("service", ["name", "phone", "email", "site", "emirate", "equipment", "fault"], (fd, e) => {
-    if (!urgency) e.urgency = "Choose how urgent this is.";
-    const big = files.find((x) => x.size > 10 * 1024 * 1024);
-    if (big) e.photos = `${big.name} is larger than 10 MB.`;
-    fd.delete("photos");
-    files.forEach((x) => fd.append("photos", x));
-  });
-  const e = f.errors;
-
-  if (f.state === "sent")
-    return (
-      <Success
-        kind="service"
-        onReset={() => {
-          f.setState("idle");
-          setFiles([]);
-          setUrgency("");
-        }}
-      />
-    );
-
+export function ServiceForm({ product }: { product?: string }) {
+  const preselected = PRODUCTS.find((p) => p.slug === product)?.name;
   return (
-    <form noValidate onSubmit={f.onSubmit} className="relative">
-      <ErrorSummary errors={e} refEl={f.summary} failed={f.state === "failed"} />
-      <Honeypot />
-      <div className="grid gap-6">
-        <ChoiceCards name="urgency" legend="How urgent is it?" options={URGENCY} value={urgency} onChange={setUrgency} error={e.urgency} />
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field name="name" label="Full name" required error={e.name}>
-            {(p) => <input {...p} autoComplete="name" className="field" />}
-          </Field>
-          <Field name="company" label="Company">
-            {(p) => <input {...p} autoComplete="organization" className="field" />}
-          </Field>
-          <Field name="phone" label="Phone" required error={e.phone} hint="The number the engineer should call.">
-            {(p) => <input {...p} type="tel" autoComplete="tel" inputMode="tel" className="field" placeholder="+971 50 123 4567" />}
-          </Field>
-          <Field name="email" label="Email" required error={e.email}>
-            {(p) => <input {...p} type="email" autoComplete="email" inputMode="email" className="field" />}
-          </Field>
-          <Field name="site" label="Site name and address" required error={e.site}>
-            {(p) => <input {...p} className="field" placeholder="Warehouse, area, street" />}
-          </Field>
-          <Field name="emirate" label="Emirate" required error={e.emirate}>
-            {(p) => <Select {...p} options={EMIRATES} placeholder="Select emirate" />}
-          </Field>
-          <Field name="equipment" label="Equipment type" required error={e.equipment}>
-            {(p) => <Select {...p} options={[...PRODUCTS.map((x) => x.name), "Not sure"]} placeholder="Select equipment" />}
-          </Field>
-          <Field name="identifier" label="Serial number or bay number" hint="Found on the type plate. Helps us bring the right parts.">
-            {(p) => <input {...p} className="field" placeholder="e.g. SN 123456 / Bay 14" />}
-          </Field>
-          <Field name="fault" label="What is happening?" required error={e.fault} className="sm:col-span-2">
-            {(p) => <textarea {...p} rows={4} className="field resize-y" placeholder="Describe the fault, any error codes and when it started." />}
-          </Field>
-        </div>
-
-        {/* Photo upload */}
-        <div>
-          <p className="label">
-            Photos of the fault <span className="font-normal text-muted">(optional, up to 5)</span>
-          </p>
-          <button
-            type="button"
-            onClick={() => fileInput.current?.click()}
-            onDragOver={(ev) => ev.preventDefault()}
-            onDrop={(ev) => {
-              ev.preventDefault();
-              setFiles((cur) => [...cur, ...Array.from(ev.dataTransfer.files).filter((x) => x.type.startsWith("image/"))].slice(0, 5));
-            }}
-            className="group flex w-full flex-col items-center justify-center gap-2 border border-dashed border-ink/30 bg-card px-6 py-8 text-center transition-colors hover:border-ink hover:bg-paper-2"
-          >
-            <ImagePlus className="size-7 text-signal transition-transform group-hover:-translate-y-1" aria-hidden />
-            <span className="text-[14.5px] font-semibold">Add photos</span>
-            <span className="text-[12.5px] text-muted">Drag and drop or tap to choose · JPG, PNG or HEIC · max 10 MB each</span>
-          </button>
-          <input
-            ref={fileInput}
-            type="file"
-            accept="image/*"
-            multiple
-            className="sr-only"
-            aria-label="Add photos of the fault"
-            onChange={(ev) => setFiles((cur) => [...cur, ...Array.from(ev.target.files ?? [])].slice(0, 5))}
-          />
-          {e.photos && <p className="mt-1.5 text-[13px] font-medium text-signal-ink">{e.photos}</p>}
-          <ul className="mt-3 flex flex-wrap gap-2">
-            <AnimatePresence>
-              {files.map((file, i) => (
-                <motion.li
-                  key={file.name + i}
-                  layout
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.9 }}
-                  className="flex items-center gap-2 border border-line bg-card py-1.5 pl-3 pr-1.5 text-[13px]"
-                >
-                  <span className="max-w-[180px] truncate">{file.name}</span>
-                  <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles((cur) => cur.filter((_, k) => k !== i))} className="grid size-6 place-items-center hover:bg-ink hover:text-white">
-                    <X className="size-3.5" />
-                  </button>
-                </motion.li>
+    <FormShell kind="service" label="Service or repair request" submitLabel="Send service request" note="Goes to the service team.">
+      {({ fid, errors }) => (
+        <>
+          <fieldset className="sm:col-span-2" aria-describedby={errors.urgency ? `${fid}-urgency-err` : undefined}>
+            <legend className="label">
+              How urgent is it? <span className="font-normal text-signal-ink">(required)</span>
+            </legend>
+            <div id={`${fid}-urgency`} tabIndex={-1} className="grid gap-2 sm:grid-cols-2">
+              {URGENCY.map((o) => (
+                <label key={o.value} className="flex cursor-pointer items-start gap-3 rounded-[3px] border border-line-strong p-4 has-[:checked]:border-ink has-[:checked]:bg-paper-2 has-[:focus-visible]:outline has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-signal">
+                  <input type="radio" name="urgency" value={o.value} className="mt-1 size-4 shrink-0 accent-[#1d1d1b]" aria-invalid={!!errors.urgency} />
+                  <span>
+                    <span className="block text-[15px] font-semibold">{o.label}</span>
+                    <span className="block text-[13.5px] text-muted">{o.desc}</span>
+                  </span>
+                </label>
               ))}
-            </AnimatePresence>
-          </ul>
-        </div>
-
-        <Consent error={e.consent} />
-      </div>
-      <div className="mt-8 flex flex-wrap items-center gap-5">
-        <SubmitButton loading={f.state === "sending"} variant="ink">
-          Send service request
-        </SubmitButton>
-        <p className="text-[13px] text-muted">Goes to the service team — kept separate from sales enquiries.</p>
-      </div>
-    </form>
+            </div>
+            {errors.urgency && (
+              <p id={`${fid}-urgency-err`} className="mt-1.5 flex items-center gap-1.5 text-[14px] font-medium text-signal-ink">
+                <AlertCircle className="size-4" aria-hidden /> {errors.urgency}
+              </p>
+            )}
+          </fieldset>
+          <NameFields fid={fid} errors={errors} />
+          <ContactFields fid={fid} errors={errors} phoneRequired phoneHint="The number the technician should call. Include the country code." />
+          <CountryLocation fid={fid} errors={errors} siteLabel="site" />
+          <Field id={`${fid}-site`} name="site" label="Site name and address" required error={errors.site}>
+            {(p) => <input {...p} className="field" autoComplete="street-address" />}
+          </Field>
+          <Field id={`${fid}-equipment`} name="equipment" label="Equipment" required error={errors.equipment}>
+            {(p) => (
+              <Select {...p} defaultValue={preselected ?? ""}>
+                <option value="" disabled>
+                  Select equipment
+                </option>
+                {[...PRODUCTS.map((x) => x.name), "Not sure"].map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field id={`${fid}-identifier`} name="identifier" label="Serial number or bay number" error={errors.identifier} hint="Found on the type plate. Helps us bring the right parts." className="sm:col-span-2">
+            {(p) => <input {...p} className="field" />}
+          </Field>
+          <Field id={`${fid}-message`} name="message" label="What is happening?" required error={errors.message} hint="Describe the fault, any error codes and when it started. We may ask for photos when we call." className="sm:col-span-2">
+            {(p) => <textarea {...p} rows={4} className="field resize-y" />}
+          </Field>
+          <MarketingAndPrivacy fid={fid} />
+        </>
+      )}
+    </FormShell>
   );
 }
+
+export function AdviceForm({ product }: { product?: string }) {
+  const preselected = PRODUCTS.find((p) => p.slug === product)?.name;
+  return (
+    <FormShell kind="advice" label="Architect or technical advice" submitLabel="Ask for advice" note="Goes to our technical specialists.">
+      {({ fid, errors }) => (
+        <>
+          <NameFields fid={fid} errors={errors} />
+          <ContactFields fid={fid} errors={errors} companyRequired />
+          <Field id={`${fid}-role`} name="role" label="Your role" error={errors.role}>
+            {(p) => (
+              <Select {...p} defaultValue="">
+                <option value="">Select your role</option>
+                {["Architect", "Consultant / engineer", "Contractor", "Developer", "End user", "Other"].map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field id={`${fid}-stage`} name="stage" label="Project stage" error={errors.stage}>
+            {(p) => (
+              <Select {...p} defaultValue="">
+                <option value="">Select a stage</option>
+                {["Concept", "Design development", "Tender", "Construction", "Existing building"].map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <CountryLocation fid={fid} errors={errors} />
+          <Field id={`${fid}-project`} name="project" label="Project name" error={errors.project}>
+            {(p) => <input {...p} className="field" />}
+          </Field>
+          <Field id={`${fid}-product`} name="product" label="Products of interest" error={errors.product}>
+            {(p) => (
+              <Select {...p} defaultValue={preselected ?? ""}>
+                <option value="">Select a product</option>
+                {PRODUCT_OPTIONS.map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field id={`${fid}-message`} name="message" label="What do you need?" required error={errors.message} hint="E.g. BIM objects, CAD drawings, specifications, loading bay layout advice." className="sm:col-span-2">
+            {(p) => <textarea {...p} rows={5} className="field resize-y" />}
+          </Field>
+          <MarketingAndPrivacy fid={fid} />
+        </>
+      )}
+    </FormShell>
+  );
+}
+
+export const FORM_IS_ONLINE = Boolean(FORM_ENDPOINT);

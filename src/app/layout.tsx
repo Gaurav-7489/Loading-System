@@ -1,39 +1,51 @@
 import type { Metadata, Viewport } from "next";
-import "@fontsource-variable/inter";
-import "@fontsource-variable/inter-tight";
+import localFont from "next/font/local";
 import "./globals.css";
-import { SITE } from "@/lib/site";
+import { BASE_PATH, SITE, abs, asset } from "@/lib/site";
 import { Providers } from "@/components/layout/Providers";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
-import { Preloader } from "@/components/layout/Preloader";
-import { ScrollProgress } from "@/components/layout/ScrollProgress";
 import { SearchPalette } from "@/components/layout/SearchPalette";
 import { CookieConsent } from "@/components/layout/CookieConsent";
 
+// Self-hosted, preloaded Latin subsets with metric-matched fallbacks (faster text paint, no swap shift).
+const inter = localFont({
+  src: [
+    { path: "../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2", weight: "100 900", style: "normal" },
+    { path: "../../node_modules/@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2", weight: "100 900", style: "normal" },
+  ],
+  variable: "--font-inter",
+  display: "swap",
+});
+const interTight = localFont({
+  src: [{ path: "../../node_modules/@fontsource-variable/inter-tight/files/inter-tight-latin-wght-normal.woff2", weight: "100 900", style: "normal" }],
+  variable: "--font-inter-tight",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  metadataBase: new URL(SITE.url),
+  metadataBase: new URL(`${SITE.url}${BASE_PATH}/`),
   title: {
-    default: "Loading Systems Middle East — Dock levellers, shelters & loading-bay service in the UAE",
+    default: "Loading bay equipment and industrial doors in the UAE · Loading Systems Middle East",
     template: "%s · Loading Systems Middle East",
   },
   description: SITE.description,
   applicationName: SITE.name,
-  alternates: { canonical: "/", languages: { "en-AE": "/" } },
   openGraph: {
     type: "website",
     locale: "en_AE",
     siteName: SITE.name,
     title: "Loading Systems Middle East",
     description: SITE.description,
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: "Loading Systems Middle East — loading-bay equipment in the UAE" }],
+    images: [{ url: abs("/og.png"), width: 1200, height: 630, alt: "Loading Systems Middle East — loading bay equipment in the UAE" }],
   },
   twitter: { card: "summary_large_image" },
-  icons: { icon: "/favicon.svg" },
+  icons: { icon: asset("/favicon.svg") },
+  robots: { index: true, follow: true },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#111111",
+  themeColor: "#ffffff",
   width: "device-width",
   initialScale: 1,
 };
@@ -46,20 +58,20 @@ const jsonLd = {
       "@id": `${SITE.url}/#org`,
       name: SITE.name,
       url: SITE.url,
-      logo: `${SITE.url}/favicon.svg`,
+      logo: `${SITE.url}${asset("/images/brand/ls-logo-dark.png")}`,
       parentOrganization: { "@type": "Organization", name: SITE.group.name, url: SITE.group.url, foundingDate: String(SITE.group.founded) },
-      sameAs: [SITE.social.linkedin, SITE.social.youtube],
     },
     {
       "@type": "LocalBusiness",
       "@id": `${SITE.url}/#dubai`,
       name: SITE.name,
       url: SITE.url,
-      telephone: SITE.phone.display.replace(/\s/g, ""),
+      telephone: "+97148879766",
       email: SITE.email.sales,
       address: {
         "@type": "PostalAddress",
-        streetAddress: SITE.address.lines[0],
+        streetAddress: SITE.address.street,
+        postOfficeBoxNumber: "644312",
         addressLocality: SITE.address.locality,
         addressRegion: SITE.address.region,
         addressCountry: SITE.address.country,
@@ -75,26 +87,32 @@ const jsonLd = {
   ],
 };
 
-// Skip the intro on repeat visits (runs before paint, so there is no flash).
-const introScript = `try{if(sessionStorage.getItem('lsme-intro'))document.documentElement.dataset.intro='seen'}catch(e){}`;
+/**
+ * Runs before paint. Marks JS as available and arms a failsafe: if the app has
+ * not hydrated within 2.5 s (script blocked, network failure, runtime error),
+ * reveal styles are switched off so every section stays visible.
+ */
+const bootScript = `(function(d){d.classList.add('js');setTimeout(function(){if(!d.dataset.hydrated){d.classList.remove('reveal-on');d.classList.add('no-reveal')}},2500)})(document.documentElement)`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en-AE" dir="ltr" suppressHydrationWarning>
+    <html lang="en-AE" dir="ltr" className={`${inter.variable} ${interTight.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: introScript }} />
-        <style>{`html[data-intro=seen] .preloader{display:none}@media (prefers-reduced-motion:reduce){.preloader{display:none}}`}</style>
+        <script dangerouslySetInnerHTML={{ __html: bootScript }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       </head>
       <body>
-        <a href="#main" className="sr-only z-[100] bg-signal px-4 py-3 font-semibold text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4">
+        <a
+          href="#main"
+          className="sr-only z-[100] rounded-[3px] bg-signal px-4 py-3 font-semibold text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+        >
           Skip to content
         </a>
         <Providers>
-          <Preloader />
-          <ScrollProgress />
           <Header />
-          <main id="main">{children}</main>
+          <main id="main" tabIndex={-1} className="outline-none">
+            {children}
+          </main>
           <Footer />
           <SearchPalette />
           <CookieConsent />
